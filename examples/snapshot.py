@@ -18,8 +18,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 from dna_builder_sdk import BackendClient, DataPackStore, GameDataClient, ModuleStore, snapshot_from_online
 
-# Engine 用的 8 张标准表（与 GameDataTables 同序；按需通道声明时即定死）。
-ENGINE_TABLES = ["chars", "mods", "buffs", "effects", "weapons", "pets", "pet_entries", "monsters"]
+# Engine 用的 9 张标准表（与 GameDataTables 同序；按需通道声明时即定死）。
+ENGINE_TABLES = ["chars", "mods", "buffs", "effects", "weapons", "pets", "pet_entries", "monsters", "traces"]
 
 
 def make_source(kind: str, cache_dir: str | None = None):

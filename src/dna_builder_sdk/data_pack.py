@@ -292,15 +292,20 @@ class DataPackStore:
 
         未激活版本时自动 `ensure()`（本地有缓存即复用，无缓存则下载）。
         """
-        from .calc.gamedata import MODULE_DEFAULTS, PET_EXPORTS, GameDataTables
+        from .calc.gamedata import MODULE_DEFAULTS, OBJECT_TABLES, PET_EXPORTS, TRANSCEND_MODULES, GameDataTables
 
         if not self._active_version:
             self.ensure()
         raw: dict = {}
         for table, module in MODULE_DEFAULTS.items():
             record = self.load_module(module)
-            if table in PET_EXPORTS:
+            if table in TRANSCEND_MODULES:
+                # 升华模块无 default 导出：整模块命名导出即 Rust 侧数据对象
+                raw[table] = record
+            elif table in PET_EXPORTS:
                 raw[table] = record.get(PET_EXPORTS[table]) or []
+            elif table in OBJECT_TABLES:
+                raw[table] = record.get("default") or {}
             else:
                 raw[table] = record.get("default") or []
         raw["curves"] = dict(getattr(self, "curves", None) or {})

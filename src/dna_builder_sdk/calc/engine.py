@@ -115,10 +115,17 @@ class Engine:
     # ---------- 技能等级/字段 ----------
 
     def skill_levels_final(self) -> list:
-        """最终技能等级：[(技能名, 等级)]（trio + 溯源加成并钳制 1-12）。"""
+        """最终技能等级：[(技能名, 等级)]（基础 trio + wasm 结算的溯源 / 升华加成，钳制 1-30）。"""
         names = self.s.get("skillNames") or []
-        finals = self.s.get("skillLevelsFinal") or []
-        return [(name, finals[i] if i < len(finals) else None) for i, name in enumerate(names)]
+        base = list(self.s.get("skillLevel") or [10, 10, 10])
+        attrs = self._wasm_full_attrs()
+        bonuses = [attrs.get("E技能等级", 0.0), attrs.get("Q技能等级", 0.0), attrs.get("P技能等级", 0.0)]
+        out = []
+        for index, name in enumerate(names):
+            slot = 0 if index <= 0 else 1 if index == 1 else 2
+            level = float(base[slot] if slot < len(base) else base[-1]) + float(bonuses[slot] or 0)
+            out.append((name, max(1, min(30, int(math.floor(level + 0.5))))))
+        return out
 
     def skill_fields(self, skill_name: str) -> list:
         """技能字段面板数值（结算字段表；未知技能为空）。"""

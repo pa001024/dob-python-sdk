@@ -5,7 +5,7 @@
 （特效等级）、旧格式数字 `charSkillLevel`、空武器槽（id 0）、`useGlobal` 缺省。
 
 - `online/<buildId>.json`：BD 原文（`charId` + `settings`）+ provenance（meta）
-- `../online_data.json`：union 原始表（引擎的唯一数据输入）
+- `../online_data.json`：当前数据全量原始表（与 core fixtures `modules.json` 同源，含 `traces`）
 - `../online_expected.json`：真机 target + attrs + panels（期望值）
 
 ## 复现链（需联网 + bun）
@@ -13,9 +13,9 @@
 ```bash
 # 1. 拉取（特性 scoring，最多 8 个，每特性至少 2 靶点）
 PYTHONPATH=sdk/python/src python .tmp/pull-online-targets.py
-# 2. 提 union 原始表
-bun .tmp/extract-online-data.ts
-# 3. 真机期望
+# 2. 原始表：直接取 crates/dob-calc-core/tests/fixtures/modules.json（键名重排为夹具口径 + traces）
+#    core 的 tools/extract-calc-fixtures.ts 已按 TS 当前数据生成并维护该表
+# 3. 真机期望：先 calculateWeaponAttributes() 触发表、再 calculate()、最后快照 attrs（与 core evaluate 同序）
 bun .tmp/dump-online-expected.ts
 # 4. 验证
 PYTHONPATH=sdk/python/src python -m unittest discover -s sdk/python/tests -p "test_online_targets.py"

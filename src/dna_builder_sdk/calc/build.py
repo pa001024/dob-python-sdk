@@ -10,6 +10,8 @@ from __future__ import annotations
 import math
 import re as _re
 
+from .gamedata import TRACE_LEVEL_MAX
+
 TRACE_LEVEL_RE = _re.compile(r"\[([^\]]+)\]\s*等级\s*\+\s*(\d+)")
 
 
@@ -19,12 +21,12 @@ def _js_round_half_up(x: float) -> int:
 
 
 def normalize_skill_levels(value) -> list:
-    """复刻 normalizeCharSkillLevels：数字→三元组；数组缺项沿首项补齐；各项取整钳制 1-12。"""
+    """复刻 normalizeCharSkillLevels：数字→三元组；数组缺项沿首项补齐；基础等级取整钳制 1-10。"""
 
     def clamp(level, fallback: int) -> int:
         if not isinstance(level, (int, float)) or isinstance(level, bool) or not math.isfinite(level):
             return fallback
-        return max(1, min(12, _js_round_half_up(level)))
+        return max(1, min(10, _js_round_half_up(level)))
 
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         level = clamp(value, 10)
@@ -68,6 +70,26 @@ def parse_trace_levels(trace_texts: list, level: int) -> dict:
     return bonus
 
 
+def normalize_assist_enabled(settings: dict) -> dict:
+    """协战侧缺启用位时按 `teamN` 是否为有效角色推断（与 TS `normalizeAssistSideSettings` 同口径）。
+
+    wasm 只在 `assistN` 是对象时才解析该侧；旧档没有 `assistN` 对象，需在装配前补上，
+    否则协战侧整条不参与计算。
+    """
+    out = dict(settings or {})
+    for side, team in (("assist1", "team1"), ("assist2", "team2")):
+        current = out.get(side)
+        if isinstance(current, dict) and isinstance(current.get("enabled"), bool):
+            continue
+        team_id = out.get(team)
+        if not isinstance(team_id, (int, float)) or isinstance(team_id, bool) or not math.isfinite(team_id) or team_id <= 0:
+            continue
+        merged = dict(current) if isinstance(current, dict) else {}
+        merged["enabled"] = True
+        out[side] = merged
+    return out
+
+
 def _raw_char_skill_names(tables, char_id: int) -> tuple[list, list]:
     """角色原始技能名 + 溯源文本（缺失角色时抛 KeyError，与旧口径一致）。"""
     char_raw = tables.char_by_id.get(char_id)
@@ -81,17 +103,24 @@ def build_state(char_id: int, settings: dict, tables, skill_levels: list | None 
     """装配一次构筑的轻量 state（wasm 求值 + 最终技能等级用）。
 
     :param skill_levels: 技能等级（数字或 trio 数组；归一化规则同 normalizeCharSkillLevels）
-    :param traces: 溯源等级（单数；7 即含 1-7 节点效果），缺省取 settings["traces"]（缺省 0）
+    :param traces: 溯源等级（单数；N 即启用 1-N 根源，缺省取 settings["traces"]；都缺省时全部激活）
     """
-    settings = dict(settings or {})
+    settings = normalize_assist_enabled(settings)
     raw_levels = skill_levels if skill_levels is not None else settings.get("charSkillLevel", 10)
     trio = normalize_skill_levels(raw_levels)
     skill_names, trace_texts = _raw_char_skill_names(tables, char_id)
-    trace_level = traces if traces is not None else settings.get("traces", 0)
-    trace_bonus = parse_trace_levels(trace_texts, trace_level if trace_level is not None else 0)
+    explicit_traces = traces if traces is not None else settings.get("traces")
+    trace_level = TRACE_LEVEL_MAX
+    if explicit_traces is not None:
+        try:
+            trace_level = max(0, min(TRACE_LEVEL_MAX, int(explicit_traces)))
+        except (TypeError, ValueError):
+            trace_level = TRACE_LEVEL_MAX
+        settings["traceOffRoots"] = [root for root in range(1, TRACE_LEVEL_MAX + 1) if root > trace_level]
+    trace_bonus = parse_trace_levels(trace_texts, trace_level)
     finals = []
     for i, name in enumerate(skill_names):
-        finals.append(max(1, min(12, resolve_skill_level(trio, i) + trace_bonus.get(name, 0))))
+        finals.append(max(1, min(30, resolve_skill_level(trio, i) + trace_bonus.get(name, 0))))
     return {
         "charId": char_id,
         "settings": settings,

@@ -36,6 +36,7 @@ def _fixture_tables():
             "pets": data["pets"],
             "pet_entries": data["petEntries"],
             "monsters": [m for m in data["monsters"] if m],
+            "traces": data.get("traces") or {},
         }
     )
 
@@ -146,6 +147,10 @@ class TestTableSource(unittest.TestCase):
             "weapon.data": {"default": []},
             "pet.data": {"petData": [], "petEntrys": []},
             "monster.data": {"default": []},
+            "trace.data": {"default": {}},
+            "dnaseasonequip.data": {"affixes": [], "slots": []},
+            "dnaseasonprogress.data": {"talents": [], "stages": []},
+            "transcendbuff.data": {"TRANSCEND_BUFFS": [], "UNIQUE_AFFIX_MAP": {}},
         }
             tables = pack.load_tables()
             self.assertEqual(len(tables.chars), 1)

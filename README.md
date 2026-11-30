@@ -21,7 +21,7 @@ pack = DataPackStore()
 pack.ensure()  # 本地有缓存即激活最新，无缓存则下载远端最新
 print(pack.load_module("char").keys())
 
-# 按需通道：模块列表在声明时确定（缺省 8 张全量表），load_tables() 只拉这些表
+# 按需通道：模块列表在声明时确定（缺省 12 张全量表），load_tables() 只拉这些表
 store = ModuleStore(gamedata, modules=["chars", "mods", "weapons", "buffs", "effects"])
 print(store.tables, store.datasets)
 store.preload()  # 可选：一次性预拉取声明过的模块
@@ -37,9 +37,9 @@ engine.calculate()  # 目标函数值；engine.calculate("[若华纯蓄]DPS") �
 # 面板与技能：指定等级/MOD/技能等级/溯源
 engine.char_panel()                    # 角色面板（全量角色属性）
 engine.weapon_panel("melee")           # 武器面板（melee/ranged/skill 或技能名）
-engine.skill_levels_final()            # 最终技能等级（含 trio + 溯源加成，钳制 1-12）
+engine.skill_levels_final()            # 最终技能等级（基础 trio 钳制 1-10 + wasm 溯源/升华加成，最终钳制 1-30）
 engine.skill_fields("以坚忍之名")      # 技能字段面板数值
-# 技能等级 trio（E/Q/P）与溯源等级（单数；7 即含 1-7 节点效果）
+# 技能等级 trio（E/Q/P，基础 1-10）与溯源等级（单数；N 即启用 1-N 根源，缺省全部激活）
 engine2 = Engine(build_state(cid, settings, tables, skill_levels=[10, 10, 10], traces=7), tables)
 
 # 在线快照：bdid → 线上 JSON → 完整快照（表达式/属性/面板/技能表）
@@ -81,7 +81,7 @@ git tag v0.1.0 && git push origin v0.1.0
 PYTHONPATH=sdk/python/src python -m unittest discover -s sdk/python/tests
 ```
 
-48 tests 全过（含 4 个性能基线）。测试清单（0.4.0 起原生引擎单测随实现一并移除）：
+52 tests 全过（含 4 个性能基线）。测试清单（0.4.0 起原生引擎单测随实现一并移除）：
 
 | 文件 | 覆盖 |
 |---|---|
@@ -92,32 +92,52 @@ PYTHONPATH=sdk/python/src python -m unittest discover -s sdk/python/tests
 | `test_skill_panels.py` | 技能等级 trio + 溯源 + 字段面板 |
 | `test_snapshots.py` | 在线快照装配（fake 后端 + fixture 表） |
 | `test_table_source.py` | 抽象数据源：模块声明、`load_tables()`、快照经 Engine 通路 |
+| `test_transcend_raw.py` | 裸 `transcend`（线上存储形态）→ wasm 原生派生载荷，target/attrs 对 TS |
 | `test_datapack_perf.py` | 真实包加载性能基线（`mock/data-pack/1.6.208.8.zip` 钉住版本） |
 | `test_calc_perf.py` | fixture BD 批量计算性能基线（online 七连批 + shard 42 式） |
 
-### 表名映射核验（`calc/gamedata.py` 三处常量，均已对真实包 + 前端 + 服务端验过）
+### 表名映射核验（`calc/gamedata.py` 四处常量，均已对真实包 + 前端 + 服务端验过）
 
-- `MODULE_DEFAULTS`：7 个 datapack 模块（`char/mod/buff/effect/weapon/pet/monster.data`）
-  在真实包内全部存在且皆有 `default` 导出，条数与基线锚点一致。
+- `MODULE_DEFAULTS`：11 个 datapack 模块（`char/mod/buff/effect/weapon/pet/monster.data` +
+  `trace.data` + `dnaseasonequip/dnaseasonprogress/transcendbuff.data`）在真实包内存在；
+  升华模块无 `default` 导出，整模块命名导出直接作为 Rust 侧数据对象。
 - `PET_EXPORTS`：`pets → default`（152 条，对齐前端 `import petData from "./pet.data"`；
   曾误写 `petData` 导致魔灵表为空，已修正，Go SDK 同步改）、`pet_entries → petEntrys`（73 条）。
-- `DATASET_DEFAULTS`：8 张表 → gameData 数据集 id（`char/mod/buff/effect/weapon/pet/monster` +
-  具名 `pet:petEntrys`），与服务端 `gameDataRegistry` 的模块/数据集 id 逐项一致。
+- `OBJECT_TABLES`：`traces`（`trace.data` default 是 `{charId: [溯源效果]}` 对象，不是数组）。
+- `DATASET_DEFAULTS`：12 张表 → gameData 数据集 id（`char/mod/buff/effect/weapon/pet/monster/trace`
+  + 具名 `pet:petEntrys` + `dnaseasonequip/dnaseasonprogress/transcendbuff` 模块 id），
+  与服务端 `gameDataRegistry` 的模块/数据集 id 逐项一致；
+  `traces` 在按需通道按 `object` 口径拉取，升华模块按 `模块 id:导出名` 逐数据集拉取后拼回对象。
 
 ### 性能基线（best 实测，供后人对比；预算只防病态劣化，约实测百倍）
 
 | 基线 | best | 预算 | 锚点 |
 |---|---|---|---|
-| `activate(1.6.208.8)`（manifest + 全包 zip 校验，22MB） | ~152ms（best-of-3） | 60s | manifest.version 吻合，major=2（旧包；SDK major=3 向下兼容） |
-| `load_tables()`（8 表 msgpack 解码 + 索引装配） | ~36ms（best-of-3） | 60s | 8 表条数 `33/586/209/71/71/152/73/393` |
-| online 七 BD 一批（装配 + 目标值 + 全量属性） | ~5.7ms（best-of-5） | 5s | 目标值 + 全量 attrs 对 `online_expected.json` |
-| shard 一批（42 表达式 + 全量属性） | ~24ms（best-of-3，~1766 expr/s） | 10s | 逐式对 `shardBuild1_expr.json` 真机值 |
+| `activate(1.6.208.8)`（manifest + 全包 zip 校验，22MB） | ~150ms（best-of-3） | 60s | manifest.version 吻合，major=2（旧包；SDK major=3 向下兼容） |
+| `load_tables()`（8 表 msgpack 解码 + 索引装配） | ~30ms（best-of-3） | 60s | 8 表条数 `33/586/209/71/71/152/73/393` |
+| online 七 BD 一批（装配 + 目标值 + 全量属性） | ~1.9s（best-of-5） | 30s | 目标值 + 全量 attrs 对 `online_expected.json`；fixture 为全量当前表，每轮各自建 wasm 表会话 |
+| shard 一批（42 表达式 + 全量属性） | ~25ms（best-of-3，~1700 expr/s） | 10s | 逐式对 `shardBuild1_expr.json` 真机值 |
 
 以上数为开发机实测（Windows / Python 3.14），换机器只对比量级；基线方法（checksum
 锚点先行、best 取 min、每轮等价断言）见技能 `.agents/skills/perf-hotspot-profiling/SKILL.md`。
 
 ### 版本记录
 
+- **0.4.3**：同步 `dob-calc-core` 0.3.1。
+  - 新增 `dnaseasonequip` / `dnaseasonprogress` / `transcendbuff` 三个升华数据模块并注入 wasm 请求：
+    SDK 拿到线上存储形态的裸 `transcend`（含装备 / 天赋 / 技能替换）时由 Rust 核心原生派生载荷，
+    结果与上游 TS 逐值一致；缺模块时内核会报错而不是静默少算。
+  - `ModuleStore` 按 `模块 id:导出名` 逐数据集拉取升华模块并拼回对象；`DataPackStore` 直接取整模块导出。
+  - 新增 `test_transcend_raw.py`（10 例：词条/专属/宝石/协战装备（含四槽位太古终锻）/显式天赋/变体/v1 兼容/特效勾选）。
+- **0.4.2**：同步 `dob-calc-core` 0.3.0（结构化溯源 / 属性上限建模 / 升华装备等内核改动）。
+  - 新增 `trace.data`（`traces` 表）与 `GameDataTables.trace_effects_table()`：按 TS `buildTraceEffectTable`
+    口径合并精确溯源表与 `{角色名}{N}溯` 手写 BUFF 派生 / 固定技能等级模式，作为 `traceEffects` 传给 wasm。
+  - `build_state` 对缺失启用位的协战侧按 `teamN` 推断 `enabled`（与 TS `normalizeAssistSideSettings` 同口径）；
+    `traces=N` 统一映射到 `traceOffRoots`，最终技能等级改由 wasm 结算（基础 1-10 / 有效 1-30）。
+  - parity fixture 刷新为 packages/data@1.5.8 全量当前表；`online_expected.json` / `shardBuild1_expr.json` /
+    `point2.json` 由当前 TS 重算（wasm 逐值校验，`YFiLNbbZw_` 的 `召唤物伤害` 按内核宠物折算口径）。
+  - 修正内核 `panels_for` 漏刷来源表导致 BUFF 追伤表达式漏算（与 `compute_panels` 同口径）。
+- **0.4.1**：同步 `dob-calc-core` 0.2.4 并刷新求索链路 golden（求索按角色链路、灾厄不吃抗性）。
 - **0.4.0**：移除原生 Python 计算引擎（`calc/{engine,damage,evaluate,ast,jscode,curves,entities}.py`
   及配套单测），`Engine` 改为内嵌 `dob-calc-core` wasm 的纯 facade；`wasmtime` 转为硬依赖；
   新增 `dobcc_skill_fields` / `dobcc_panels` Rust 端点支撑技能字段与全槽面板；

@@ -29,6 +29,7 @@ def _tables():
             "pets": data["pets"],
             "pet_entries": data["petEntries"],
             "monsters": [m for m in data["monsters"] if m],
+            "traces": data.get("traces") or {},
         }
     )
 
@@ -66,6 +67,7 @@ class TestInlinePanels(unittest.TestCase):
                 "pets": data["pets"],
                 "pet_entries": data["petEntries"],
                 "monsters": [m for m in data["monsters"] if m],
+            "traces": data.get("traces") or {},
             }
         )
         bd = _load("shardBuild1_bd.json")

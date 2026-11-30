@@ -25,8 +25,8 @@ from dna_builder_sdk.calc.gamedata import GameDataTables
 
 GOLDEN_DIR = os.path.join(os.path.dirname(__file__), "..", "tests", "golden")
 
-# Engine 用的 8 张标准表（按需通道声明时即定死，顺序与 GameDataTables 一致）。
-ENGINE_TABLES = ["chars", "mods", "buffs", "effects", "weapons", "pets", "pet_entries", "monsters"]
+# Engine 用的 9 张标准表（按需通道声明时即定死，顺序与 GameDataTables 一致）。
+ENGINE_TABLES = ["chars", "mods", "buffs", "effects", "weapons", "pets", "pet_entries", "monsters", "traces"]
 
 
 def load_tables(kind: str = "fixture") -> GameDataTables:
@@ -54,6 +54,7 @@ def load_tables(kind: str = "fixture") -> GameDataTables:
             "pets": data["pets"],
             "pet_entries": data["petEntries"],
             "monsters": [m for m in data["monsters"] if m],
+            "traces": data.get("traces") or {},
         }
     )
 

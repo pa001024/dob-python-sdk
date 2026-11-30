@@ -17,7 +17,7 @@ from __future__ import annotations
 import json
 import struct
 
-_WASM_PACKAGE_VERSION = "dob-calc-core 0.2.4"
+_WASM_PACKAGE_VERSION = "dob-calc-core 0.3.1"
 
 
 class WasmEvaluateError(RuntimeError):
@@ -73,6 +73,11 @@ def tables_to_modules_json(tables) -> bytes:
         "monster.data": [m for m in (raw.get("monsters") or []) if m],
         "pet.data": list(raw.get("pets") or []),
         "petTraits": list(raw.get("pet_entries") or []),
+        "traceEffects": tables.trace_effects_table(),
+        # 升华数据模块：裸 `transcend` 配置的 Rust 侧派生依赖（缺省空对象 → 不派生）
+        "dnaseasonequip.data": dict(getattr(tables, "transcend_equip", None) or {}),
+        "dnaseasonprogress.data": dict(getattr(tables, "transcend_progress", None) or {}),
+        "transcendbuff.data": dict(getattr(tables, "transcend_buff", None) or {}),
     }
     return json.dumps(modules, ensure_ascii=False).encode("utf-8")
 

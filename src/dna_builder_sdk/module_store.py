@@ -13,7 +13,12 @@ import time
 
 from .game_data import GameDataClient, normalize_items
 
-from .calc.gamedata import DATASET_DEFAULTS
+from .calc.gamedata import (
+    DATASET_DEFAULTS,
+    DATASET_KINDS,
+    TRANSCEND_EXPORT_KINDS,
+    TRANSCEND_MODULES,
+)
 
 _MAX_PAGE = 500
 
@@ -39,7 +44,7 @@ class ModuleStore:
         engine = Engine(build_state(cid, settings, tables), tables)
 
     模块列表在声明时确定（`modules` 表名子集 / `mapping` 表→数据集全量映射，
-    缺省 8 张全量表），`load_tables()` 只拉取声明过的表。
+    缺省 9 张全量表），`load_tables()` 只拉取声明过的表。
     """
 
     def __init__(
@@ -142,11 +147,20 @@ class ModuleStore:
         targets = datasets if datasets is not None else self.cached_datasets()
         return {ds: len(self.fetch(ds, **query_kwargs)) for ds in targets}
 
+    def _transcend_datasets(self, table: str) -> list[tuple[str, str]]:
+        """升华模块表 → [(dataset id, kind)]（按 `模块 id:导出名` 拆分）。"""
+        module, exports = TRANSCEND_MODULES[table]
+        return [(f"{module}:{export}", TRANSCEND_EXPORT_KINDS.get(export, "array")) for export in exports]
+
     @property
     def datasets(self) -> list[str]:
         """声明过的 dataset id 列表（去重保序）。"""
         seen: dict[str, None] = {}
-        for dataset in self.mapping.values():
+        for table, dataset in self.mapping.items():
+            if table in TRANSCEND_MODULES:
+                for export_dataset, _ in self._transcend_datasets(table):
+                    seen.setdefault(export_dataset)
+                continue
             seen.setdefault(dataset)
         return list(seen)
 
@@ -158,18 +172,32 @@ class ModuleStore:
     def preload(self, **query_kwargs) -> dict[str, int]:
         """预拉取声明过的所有模块（去重按 dataset），返回 {dataset: 条数}。"""
         out: dict[str, int] = {}
-        for dataset in self.datasets:
-            out[dataset] = len(self.fetch(dataset, **query_kwargs))
+        for table, dataset in self.mapping.items():
+            if table in TRANSCEND_MODULES:
+                for export_dataset, kind in self._transcend_datasets(table):
+                    out[export_dataset] = len(self.fetch(export_dataset, kind, **query_kwargs))
+                continue
+            out[dataset] = len(self.fetch(dataset, DATASET_KINDS.get(table, "array"), **query_kwargs))
         return out
 
     def load_tables(self):
         """数据源抽象接口实现：转换为可直接给 `Engine` 用的 `GameDataTables`。
 
         只拉取声明时的模块列表（`self.mapping`），归一化形状与 datapack 值同形。
+        升华模块按命名导出逐数据集拉取后拼回模块对象。
         """
         from .calc.gamedata import GameDataTables
 
-        return GameDataTables({table: self.get_value(dataset, "array") for table, dataset in self.mapping.items()})
+        raw: dict = {}
+        for table, dataset in self.mapping.items():
+            if table in TRANSCEND_MODULES:
+                raw[table] = {
+                    dataset.split(":", 1)[1]: self.get_value(dataset, kind)
+                    for dataset, kind in self._transcend_datasets(table)
+                }
+                continue
+            raw[table] = self.get_value(dataset, DATASET_KINDS.get(table, "array"))
+        return GameDataTables(raw)
 
     def refresh_if_changed(self, dataset: str) -> bool:
         """磁盘文件被外部改写时重载内存，返回是否发生重载。"""
