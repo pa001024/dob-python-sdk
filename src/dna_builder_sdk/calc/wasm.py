@@ -2,7 +2,7 @@
 
 与纯 Python `Engine` 的分工：数据加载（`DataPackStore` / `ModuleStore` /
 `GameDataTables`）仍走 Python，只把最热的「装配 + 属性 + 面板 + 目标函数」
-求值 offload 到 wasm（wasmtime 即时实例化，无 imports，空环境可跑）。
+求值 offload 到 wasm（wasmtime 即时实例化；仅需 `env.dobcc_log` 空实现，空环境可跑）。
 
 等价性：7 个线上真实 BD（target + 全量 attrs/panels + 全部自定义变量）与
 42 个 shard 表达式在容差内逐位一致（见 tests/test_wasm_parity.py）；
@@ -93,7 +93,19 @@ class WasmBackend:
         self._wasmtime = wasmtime
         self._store = wasmtime.Store()
         module = wasmtime.Module(self._store.engine, load_wasm_bytes())
-        instance = wasmtime.Linker(self._store.engine).instantiate(self._store, module)
+        linker = wasmtime.Linker(self._store.engine)
+        # Rust 长任务经 `env.dobcc_log(ptr, len)` 推送进度：SDK 无界面，提供空实现满足实例化
+        linker.define(
+            self._store,
+            "env",
+            "dobcc_log",
+            wasmtime.Func(
+                self._store,
+                wasmtime.FuncType([wasmtime.ValType.i32(), wasmtime.ValType.i32()], []),
+                lambda *_: None,
+            ),
+        )
+        instance = linker.instantiate(self._store, module)
         exports = instance.exports(self._store)
         self._mem = exports["memory"]
         self._alloc = exports["dobcc_alloc"]
